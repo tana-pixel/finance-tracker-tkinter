@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 from tkcalendar import DateEntry
 import sqlite3
 import matplotlib.pyplot as plt
@@ -8,12 +8,14 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from datetime import datetime
 import matplotlib
-matplotlib.rcParams['font.family'] = 'Tahoma'   # หรือ 'TH SaraNbun ew'
+import os
+
+matplotlib.rcParams['font.family'] = 'Tahoma'  # หรือ 'TH SaraNbun ew'
 
 # ---------------- UI Root ----------------
 root = tk.Tk()
 root.geometry("1000x550")
-root.title("โปรแกรมบัญชีรายรับรายจ่าย ฉบับย่อ  By tana pittayatanadol [tana.pittayatanadol@gmail.com]")
+root.title("โปรแกรมบัญชีรายรับรายจ่าย ฉบับย่อ By tana pittayatanadol")
 
 # ---------------- Database ----------------
 conn = sqlite3.connect("finance.db")
@@ -34,23 +36,20 @@ amount_var = tk.StringVar()
 desc_var = tk.StringVar()
 balance_var = tk.StringVar(value="0.00 บาท")
 
-# ---------------- Functions ----------------
+# ---------------- Functions (เหมือนเดิม) ----------------
 def add_transaction():
     t_date = date_var.get()
     t_type = type_var.get()
     t_amount = amount_var.get().strip()
     t_desc = desc_var.get()
-
     try:
         amount_value = float(t_amount.replace(",", ""))
     except ValueError:
         messagebox.showerror("Error", "กรุณากรอกจำนวนเงินที่ถูกต้อง")
         return
-
     c.execute("INSERT INTO transactions (date, type, amount, description) VALUES (?, ?, ?, ?)",
               (t_date, t_type, amount_value, t_desc))
     conn.commit()
-
     amount_var.set("")
     desc_var.set("")
     load_data()
@@ -58,7 +57,6 @@ def add_transaction():
 def load_data():
     for row in tree.get_children():
         tree.delete(row)
-
     c.execute("SELECT * FROM transactions ORDER BY id")
     rows = c.fetchall()
     balance = 0
@@ -75,10 +73,8 @@ def delete_transaction():
     if not selected_item:
         messagebox.showwarning("Warning", "กรุณาเลือกข้อมูลที่ต้องการลบ")
         return
-
     values = tree.item(selected_item)["values"]
     t_date, t_type, t_amount, t_desc = values
-
     c.execute("DELETE FROM transactions WHERE date=? AND type=? AND amount=? AND description=?",
               (t_date, t_type, t_amount, t_desc))
     conn.commit()
@@ -90,15 +86,12 @@ def edit_transaction():
     if not selected_item:
         messagebox.showwarning("Warning", "กรุณาเลือกข้อมูลที่ต้องการแก้ไข")
         return
-
     values = tree.item(selected_item)["values"]
     t_date, t_type, t_amount, t_desc = values
-
     date_var.set(t_date)
     type_var.set(t_type)
     amount_var.set(str(t_amount))
     desc_var.set(t_desc)
-
     c.execute("DELETE FROM transactions WHERE date=? AND type=? AND amount=? AND description=?",
               (t_date, t_type, t_amount, t_desc))
     conn.commit()
@@ -111,10 +104,8 @@ def show_graph():
     if not data:
         messagebox.showinfo("Info", "ยังไม่มีข้อมูลสำหรับสร้างกราฟ")
         return
-
     labels = [d[0] for d in data]
     amounts = [d[1] for d in data]
-
     plt.figure(figsize=(6,6))
     plt.pie(amounts, labels=labels, autopct="%1.1f%%", startangle=90)
     plt.title("สรุปรายรับ-รายจ่าย")
@@ -126,11 +117,9 @@ def show_graph_monthly():
     if not data:
         messagebox.showinfo("Info", "ยังไม่มีข้อมูลสำหรับสร้างกราฟ")
         return
-
     months = sorted(list(set([d[0] for d in data])))
     income = []
     expense = []
-
     for m in months:
         inc = 0
         exp = 0
@@ -142,7 +131,6 @@ def show_graph_monthly():
                     exp = d[2]
         income.append(inc)
         expense.append(exp)
-
     x = range(len(months))
     plt.figure(figsize=(8,5))
     plt.bar(x, income, width=0.4, label="รายรับ", color='green')
@@ -154,55 +142,79 @@ def show_graph_monthly():
     plt.tight_layout()
     plt.show()
 
-def export_to_excel():
+# ---------------- Export Data (Popup + ตั้งชื่ออัตโนมัติ) ----------------
+def export_data():
     c.execute("SELECT * FROM transactions ORDER BY id")
     rows = c.fetchall()
     if not rows:
         messagebox.showinfo("Info", "ยังไม่มีข้อมูลสำหรับส่งออก")
         return
 
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "รายงานบัญชี"
-    ws.append(["วันที่", "ประเภท", "จำนวนเงิน", "รายละเอียด"])
+    popup = tk.Toplevel(root)
+    popup.title("Export Data")
+    popup.geometry("300x200")
+    popup.resizable(False, False)
 
-    for r in rows:
-        ws.append([r[1], r[2], r[3], r[4]])
+    tk.Label(popup, text="เลือกรูปแบบไฟล์ที่ต้องการบันทึก:", font=("Tahoma", 11)).pack(pady=10)
+    excel_var = tk.BooleanVar(value=True)
+    pdf_var = tk.BooleanVar(value=False)
+    ttk.Checkbutton(popup, text="Excel (.xlsx)", variable=excel_var).pack(anchor="w", padx=40)
+    ttk.Checkbutton(popup, text="PDF (.pdf)", variable=pdf_var).pack(anchor="w", padx=40)
 
-    filename = f"รายงานบัญชี_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
-    wb.save(filename)
-    messagebox.showinfo("Success", f"บันทึกไฟล์ Excel เรียบร้อย: {filename}")
+    def confirm_export():
+        popup.destroy()
+        timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M")
+        folder = filedialog.askdirectory(title="เลือกโฟลเดอร์สำหรับบันทึกไฟล์")
+        if not folder:
+            return
 
-def export_to_pdf():
-    c.execute("SELECT * FROM transactions ORDER BY id")
-    rows = c.fetchall()
-    if not rows:
-        messagebox.showinfo("Info", "ยังไม่มีข้อมูลสำหรับส่งออก")
-        return
+        # -------- Excel --------
+        if excel_var.get():
+            filepath = os.path.join(folder, f"report_{timestamp}.xlsx")
+            try:
+                wb = Workbook()
+                ws = wb.active
+                ws.title = "รายงานบัญชี"
+                ws.append(["วันที่", "ประเภท", "จำนวนเงิน", "รายละเอียด"])
+                for r in rows:
+                    ws.append([r[1], r[2], r[3], r[4]])
+                wb.save(filepath)
+                messagebox.showinfo("Success", f"✅ บันทึกไฟล์ Excel เรียบร้อย\n\n{filepath}")
+            except Exception as e:
+                messagebox.showerror("Error", f"❌ เกิดข้อผิดพลาด: {e}")
 
-    filename = f"รายงานบัญชี_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
-    pdf = canvas.Canvas(filename, pagesize=A4)
-    pdf.setFont("Helvetica", 12)
-    pdf.drawString(50, 800, "รายงานบัญชีรายรับ-รายจ่าย")
+        # -------- PDF --------
+        if pdf_var.get():
+            filepath = os.path.join(folder, f"report_{timestamp}.pdf")
+            try:
+                cpdf = canvas.Canvas(filepath, pagesize=A4)
+                width, height = A4
+                cpdf.setFont("Helvetica", 12)
+                cpdf.drawString(50, height - 50, "รายงานบัญชีรายรับรายจ่าย")
 
-    y = 770
-    pdf.drawString(50, y, "วันที่")
-    pdf.drawString(150, y, "ประเภท")
-    pdf.drawString(250, y, "จำนวนเงิน")
-    pdf.drawString(350, y, "รายละเอียด")
+                y = height - 80
+                cpdf.drawString(50, y, "วันที่")
+                cpdf.drawString(150, y, "ประเภท")
+                cpdf.drawString(250, y, "จำนวนเงิน")
+                cpdf.drawString(350, y, "รายละเอียด")
+                y -= 20
 
-    for r in rows:
-        y -= 20
-        pdf.drawString(50, y, r[1])
-        pdf.drawString(150, y, r[2])
-        pdf.drawString(250, y, str(r[3]))
-        pdf.drawString(350, y, r[4])
-        if y < 50:
-            pdf.showPage()
-            y = 800
+                for r in rows:
+                    cpdf.drawString(50, y, str(r[1]))
+                    cpdf.drawString(150, y, str(r[2]))
+                    cpdf.drawString(250, y, str(r[3]))
+                    cpdf.drawString(350, y, str(r[4]))
+                    y -= 20
+                    if y < 50:
+                        cpdf.showPage()
+                        y = height - 50
 
-    pdf.save()
-    messagebox.showinfo("Success", f"บันทึกไฟล์ PDF เรียบร้อย: {filename}")
+                cpdf.save()
+                messagebox.showinfo("Success", f"✅ บันทึกไฟล์ PDF เรียบร้อย\n\n{filepath}")
+            except Exception as e:
+                messagebox.showerror("Error", f"❌ เกิดข้อผิดพลาด: {e}")
+
+    ttk.Button(popup, text="Export", command=confirm_export).pack(pady=15)
 
 # ---------------- UI Layout ----------------
 frame = tk.Frame(root)
@@ -244,8 +256,7 @@ btn_frame = tk.Frame(root)
 btn_frame.pack(pady=10)
 tk.Button(btn_frame, text="ดูกราฟสรุป", command=show_graph, bg="#2196F3", fg="white", width=15).grid(row=0, column=0, padx=5)
 tk.Button(btn_frame, text="ดูกราฟรายเดือน", command=show_graph_monthly, bg="#9C27B0", fg="white", width=15).grid(row=0, column=1, padx=5)
-tk.Button(btn_frame, text="ส่งออก Excel", command=export_to_excel, bg="#009688", fg="white", width=15).grid(row=0, column=2, padx=5)
-tk.Button(btn_frame, text="ส่งออก PDF", command=export_to_pdf, bg="#795548", fg="white", width=15).grid(row=0, column=3, padx=5)
+tk.Button(btn_frame, text="ส่งออก", command=export_data, bg="#009688", fg="white", width=15).grid(row=0, column=2, padx=5)
 
 load_data()
 root.mainloop()
